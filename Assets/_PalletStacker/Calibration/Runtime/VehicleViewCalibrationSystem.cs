@@ -1,4 +1,3 @@
-using ElectricPalletStackers.UI;
 using UnityEngine;
 
 namespace ElectricPalletStackers.Calibration
@@ -17,24 +16,24 @@ namespace ElectricPalletStackers.Calibration
         [SerializeField] private Vector3 _headsetPositionRelativeToVehicle = new(0f, 0f, -1f);
         [SerializeField, Min(0f)] private float _cameraHeightAboveGround = 1.7f;
         [Header("Calibration Panel")]
-        [SerializeField] private Vector3 _panelHeadsetOffset = new(-0.06f, -0.03f, 0.55f);
+        [SerializeField, Min(0.001f)] private float _panelDistance = 0.55f;
         [SerializeField, Min(0.001f)] private float _positionStep = 0.015f;
-        private bool _needsInitialPanelPlacement;
         private bool _needsInitialVehicleAlignment;
 
         private void Awake()
         {
-            _needsInitialVehicleAlignment = false;
             if (_calibrationPanel == null) return;
-            _needsInitialPanelPlacement = true;
             _calibrationPanel.SetParent(null, true);
         }
+
+        private void OnEnable() => Application.onBeforeRender += UpdatePanelPose;
+
+        private void OnDisable() => Application.onBeforeRender -= UpdatePanelPose;
 
         /// <summary>Schedules the initial rig alignment when the calibration step is shown.</summary>
         public void BeginCalibration()
         {
             _needsInitialVehicleAlignment = _alignOnStart;
-            if (_calibrationPanel != null) _needsInitialPanelPlacement = true;
         }
 
         private void LateUpdate()
@@ -48,18 +47,7 @@ namespace ElectricPalletStackers.Calibration
                 _needsInitialVehicleAlignment = false;
             }
 
-            // Wait until LateUpdate so XR origin/follower setup has settled for this frame.
-            if (_needsInitialPanelPlacement)
-            {
-                PlaceCalibrationPanelInReach();
-                _needsInitialPanelPlacement = false;
-            }
-
-            // Follow headset yaw only so the panel faces the user while remaining
-            // upright and independent from headset pitch/roll.
-            _calibrationPanel.rotation = GetHeadsetYawRotation();
-
-            _calibrationPanel.position = _headset.TransformPoint(_panelHeadsetOffset);
+            UpdatePanelPose();
         }
 
         public void AlignToVehicle()
@@ -96,17 +84,15 @@ namespace ElectricPalletStackers.Calibration
             _cameraOffset.position += worldDelta * _positionStep;
         }
 
-        private void PlaceCalibrationPanelInReach()
+        // Refresh after XR tracking applies its final pose for rendering.
+        [BeforeRenderOrder(10000)]
+        private void UpdatePanelPose()
         {
-            Quaternion yawRotation = GetHeadsetYawRotation();
-            _calibrationPanel.position = _headset.position + yawRotation * _panelHeadsetOffset;
-            _calibrationPanel.rotation = yawRotation;
-            _panelHeadsetOffset = _headset.InverseTransformPoint(_calibrationPanel.position);
-        }
+            if (_headset == null || _calibrationPanel == null || !_calibrationPanel.gameObject.activeInHierarchy)
+                return;
 
-        private Quaternion GetHeadsetYawRotation()
-        {
-            return Quaternion.Euler(0f, _headset.eulerAngles.y, 0f);
+            Vector3 panelPosition = _headset.position + _headset.forward * _panelDistance;
+            _calibrationPanel.SetPositionAndRotation(panelPosition, _headset.rotation);
         }
 
         private float GetVehicleGroundHeight()
